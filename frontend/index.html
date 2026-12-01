@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Qatar GP Tyre Degradation Analyzer</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">LUSAIL</div>
+      <div>
+        <h1>Qatar GP Tyre Degradation Analyzer</h1>
+        <p class="subtitle">All-Team &amp; Teammate Telemetry Breakdown &middot; Race Sessions Only</p>
+      </div>
+    </div>
+
+    <div class="controls-bar">
+      <label class="control-group">
+        <span>Season</span>
+        <select id="seasonSelect"></select>
+      </label>
+
+      <div class="control-group">
+        <span>Session</span>
+        <div class="static-pill">Race (R)</div>
+      </div>
+
+      <label class="control-group toggle-group" title="Normalize lap times to end-of-race fuel load to isolate tyre wear from weight loss">
+        <span>Fuel Correction</span>
+        <div class="switch-wrap">
+          <input type="checkbox" id="fuelToggle" checked />
+          <span class="switch-label" id="fuelToggleLabel">ON</span>
+        </div>
+      </label>
+
+      <label class="control-group narrow" title="Estimated lap-time gain per lap from fuel burn (sec/lap)">
+        <span>Fuel (s/lap)</span>
+        <input type="number" id="fuelEffectInput" value="0.038" min="0" max="0.12" step="0.002" />
+      </label>
+
+      <label class="control-group narrow" title="Minimum clean laps required for linear stint degradation regression">
+        <span>Min Stint</span>
+        <input type="number" id="minStintInput" value="4" min="2" max="15" step="1" />
+      </label>
+
+      <button id="reloadBtn" class="btn btn-primary">Analyze Race</button>
+
+      <div class="export-dropdown">
+        <select id="exportScopeSelect" aria-label="CSV export scope">
+          <option value="stints">Export: Stints CSV</option>
+          <option value="teams">Export: Teams CSV</option>
+          <option value="teammates">Export: Teammates CSV</option>
+        </select>
+        <button id="exportBtn" class="btn btn-secondary">Download CSV</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="statusBanner" class="status-banner hidden"></div>
+
+    <!-- KPI & Weather Strip -->
+    <section class="kpi-grid" id="kpiGrid">
+      <div class="kpi-card">
+        <div class="kpi-label">Best Tyre Preservation</div>
+        <div class="kpi-value" id="kpiBestTeam">--</div>
+        <div class="kpi-sub" id="kpiBestTeamSub">Lowest avg degradation</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Fastest Average Pace</div>
+        <div class="kpi-value" id="kpiFastestTeam">--</div>
+        <div class="kpi-sub" id="kpiFastestTeamSub">--</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Clean Laps Analyzed</div>
+        <div class="kpi-value" id="kpiCleanLaps">--</div>
+        <div class="kpi-sub" id="kpiFilterDetails">--</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Race &amp; Data Source</div>
+        <div class="kpi-value" id="kpiRaceInfo">--</div>
+        <div class="kpi-sub" id="kpiRaceInfoSub">--</div>
+      </div>
+    </section>
+
+    <!-- Stint / Compound Overview Cards -->
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 id="stintSectionTitle">Stint Degradation Summary</h2>
+          <p class="panel-sub" id="stintSectionSub">Field-wide degradation rate, pace, and stint longevity reconstructed from pit stops</p>
+        </div>
+        <div class="compound-filter-bar" id="compoundFilterBar"></div>
+      </div>
+      <div class="compound-cards" id="compoundCards"></div>
+    </section>
+
+    <!-- All-Team Leaderboard Chart + Table -->
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>All-Team Tyre Degradation Ranking</h2>
+          <p class="panel-sub">Clean-lap-weighted degradation slope (lower s/lap = better tyre management)</p>
+        </div>
+        <div class="inline-note" id="fuelModeNote">Fuel-corrected pace active</div>
+      </div>
+      <div class="two-col-grid">
+        <div class="chart-box">
+          <canvas id="teamRankChart"></canvas>
+        </div>
+        <div class="table-wrap">
+          <table id="teamLeaderboardTable">
+            <thead id="teamLeaderboardHead"></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Lap-by-Lap Degradation Curves -->
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Tyre Age vs. Lap Time Curves</h2>
+          <p class="panel-sub">Clean green-flag laps (dots) and linear stint degradation trendlines (lines)</p>
+        </div>
+        <div class="curve-controls">
+          <label class="inline-select">
+            <span>Team Focus</span>
+            <select id="teamFocusSelect">
+              <option value="ALL">All Teams (Top Stints)</option>
+            </select>
+          </label>
+          <label class="inline-check">
+            <input type="checkbox" id="showTrendlinesCheck" checked />
+            <span>Trendlines</span>
+          </label>
+          <label class="inline-check">
+            <input type="checkbox" id="showScatterCheck" checked />
+            <span>Lap Dots</span>
+          </label>
+        </div>
+      </div>
+      <div class="chart-box tall">
+        <canvas id="degCurveChart"></canvas>
+      </div>
+    </section>
+
+    <!-- Driver vs Teammate Inside Each Team -->
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Driver vs. Teammate Comparison</h2>
+          <p class="panel-sub">Internal head-to-head degradation rate, pace delta, and same-compound match-ups inside every team</p>
+        </div>
+      </div>
+      <div class="chart-box medium" style="margin-bottom: 1.25rem;">
+        <canvas id="teammateBarChart"></canvas>
+      </div>
+      <div class="teammate-grid" id="teammateGrid"></div>
+    </section>
+
+    <!-- Full Grid Tyre Strategy Timeline -->
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Full-Grid Tyre Strategy &amp; Stint Timeline</h2>
+          <p class="panel-sub">All drivers ordered by race finish; hover any stint for lap range and degradation slope</p>
+        </div>
+      </div>
+      <div id="strategyTimeline" class="strategy-timeline"></div>
+    </section>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
